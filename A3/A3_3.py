@@ -1,116 +1,124 @@
 import sys
-from functools import lru_cache
 
 from A3_0 import Grafo
 
-sys.setrecursionlimit(1_000_000)
+sys.setrecursionlimit(1000000)
+
+INF = float('inf')
+
+
+def listar_conjuntos_independentes_maximais(S, adj, n):
+    # S é o conjunto de vértices do subgrafo G' (representado por bits).
+    # Todos os subconjuntos de S, em ordem decrescente de cardinalidade.
+    subconjuntos = []
+    X = S
+    while True:
+        subconjuntos.append(X)
+        if X == 0:
+            break
+        X = (X - 1) & S
+
+    subconjuntos.sort(key=lambda X: bin(X).count("1"), reverse=True)
+
+    def e_independente(X):
+        for v in range(n):
+            if X & (1 << v):
+                for u in range(n):
+                    if X & (1 << u) and u in adj[v]:
+                        return False
+        return True
+
+    R = []
+    removidos = set()
+
+    for X in subconjuntos:
+        if X in removidos:
+            continue
+
+        if e_independente(X):
+            # Remove todos os subconjuntos de X.
+            Y = X
+            while True:
+                removidos.add(Y)
+                if Y == 0:
+                    break
+                Y = (Y - 1) & X
+
+            R.append(X)
+
+    return R
 
 
 def coloracao_lawler(grafo):
-    """Coloração mínima de vértices pelo algoritmo de Lawler."""
     vertices = sorted(grafo.vertices)
     n = len(vertices)
+
     if n == 0:
         return 0, {}, []
 
-    indice = {v: i for i, v in enumerate(vertices)}
-    adj = [0] * n
+    # Índice de cada vértice no subconjunto representado por bits.
+    indice = {}
+    for i in range(n):
+        indice[vertices[i]] = i
+
+    adj = []
+    for i in range(n):
+        adj.append(set())
     for v in vertices:
         for u in grafo.vizinhos(v):
             if u in indice and u != v:
-                adj[indice[v]] |= 1 << indice[u]
+                adj[indice[v]].add(indice[u])
 
-    completo = (1 << n) - 1
-    # Adjacência no grafo complementar (sem laços), usada para enumerar
-    # conjuntos independentes maximais como cliques maximais do complemento.
-    comp = [completo & ~(adj[v] | (1 << v)) for v in range(n)]
+    total = 1 << n
 
-    @lru_cache(maxsize=None)
-    def conjuntos_independentes_maximais(mascara):
-        """Conjuntos independentes maximais do subgrafo induzido por mascara."""
-        resultado = []
+    # X é indexado por f(S), a representação binária do subconjunto S.
+    X = [0] * total
 
-        # Bron-Kerbosch com pivô sobre o complemento.
-        def bk(r, p, x):
-            if p == 0 and x == 0:
-                resultado.append(r)
-                return
+    # Guarda qual conjunto independente foi escolhido em cada subconjunto,
+    # para depois reconstruir a coloração.
+    escolha = [None] * total
 
-            uniao = p | x
-            pivo = -1
-            melhor = -1
-            bits = uniao
-            while bits:
-                bit = bits & -bits
-                u = bit.bit_length() - 1
-                qtd = (p & comp[u]).bit_count()
-                if qtd > melhor:
-                    melhor = qtd
-                    pivo = u
-                bits ^= bit
+    for S in range(1, total):
+        X[S] = INF
+        # G' = subgrafo induzido por S.
+        for I in listar_conjuntos_independentes_maximais(S, adj, n):
+            i = S & ~I
+            if X[i] + 1 < X[S]:
+                X[S] = X[i] + 1
+                escolha[S] = I
 
-            candidatos = p & ~comp[pivo]
-            while candidatos:
-                bit = candidatos & -candidatos
-                v = bit.bit_length() - 1
-                bk(r | bit, p & comp[v], x & comp[v])
-                p &= ~bit
-                x |= bit
-                candidatos &= ~bit
-
-        bk(0, mascara, 0)
-        return tuple(resultado)
-
-    @lru_cache(maxsize=None)
-    def minimo(mascara):
-        """Número cromático do subgrafo induzido por mascara."""
-        if mascara == 0:
-            return 0
-        melhor = n + 1
-        for independente in conjuntos_independentes_maximais(mascara):
-            valor = 1 + minimo(mascara & ~independente)
-            if valor < melhor:
-                melhor = valor
-        return melhor
-
-    total_cores = minimo(completo)
-
+    # Reconstrói a coloração a partir das escolhas feitas.
     cores = {}
-    mascara = completo
+    S = total - 1
     cor = 1
-    while mascara:
-        escolhido = None
-        melhor = None
-        for independente in conjuntos_independentes_maximais(mascara):
-            valor = minimo(mascara & ~independente)
-            if melhor is None or valor < melhor:
-                melhor = valor
-                escolhido = independente
+    while S != 0:
+        I = escolha[S]
+        for v in range(n):
+            if I & (1 << v):
+                cores[vertices[v]] = cor
+        S = S & ~I
+        cor = cor + 1
 
-        bits = escolhido
-        while bits:
-            bit = bits & -bits
-            cores[vertices[bit.bit_length() - 1]] = cor
-            bits ^= bit
-
-        mascara &= ~escolhido
-        cor += 1
-
-    return total_cores, cores, vertices
+    return X[total - 1], cores, vertices
 
 
 def main():
     if len(sys.argv) < 2:
-        print("Uso: python3 A3_3.py <arquivo>", file=sys.stderr)
+        print("Uso: python3 A3_3.py <arquivo>")
         return
 
     grafo = Grafo()
     grafo.ler_arquivo(sys.argv[1])
 
-    total_cores, cores, vertices = coloracao_lawler(grafo)
+    quantidade, cores, vertices = coloracao_lawler(grafo)
 
-    print(total_cores)
-    print(", ".join(str(cores[v]) for v in vertices))
+    print(quantidade)
+
+    valores = []
+    for v in vertices:
+        valores.append(str(cores[v]))
+
+    print(", ".join(valores))
 
 
 if __name__ == "__main__":

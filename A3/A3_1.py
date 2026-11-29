@@ -3,82 +3,94 @@ from collections import deque
 
 from A3_0 import Grafo
 
-EPS = 1e-9
+
+def busca_em_largura(vizinhos_residuais, capacidade_residual, s, t):
+    visitado = {}
+    anterior = {}
+    for v in vizinhos_residuais:
+        visitado[v] = False
+        anterior[v] = None
+
+    # Configurando o vértice de origem.
+    visitado[s] = True
+    fila = deque()
+    fila.append(s)
+
+    # Propagação das visitas.
+    while len(fila) > 0:
+        u = fila.popleft()
+        for v in vizinhos_residuais[u]:
+            if visitado[v] == False and capacidade_residual.get((u, v), 0) > 0:
+                visitado[v] = True
+                anterior[v] = u
+
+                # Sorvedouro encontrado: monta o caminho aumentante.
+                if v == t:
+                    p = [t]
+                    w = t
+                    while w != s:
+                        w = anterior[w]
+                        p.insert(0, w)
+                    return p
+
+                fila.append(v)
+
+    return None
 
 
 def edmonds_karp(grafo, s, t):
-    """Fluxo máximo de s para t pelo algoritmo de Edmonds-Karp."""
-    if s == t or s not in grafo.vertices or t not in grafo.vertices:
-        return 0.0
-
-    # Rede residual representada por listas de adjacência de arestas.
-    # Cada aresta original gera uma aresta reversa de capacidade 0 (índice ^ 1).
-    adj = {v: [] for v in grafo.vertices}
-    destino = []
-    capacidade = []
-
-    def adicionar_aresta_residual(u, v, c):
-        adj[u].append(len(destino))
-        destino.append(v)
-        capacidade.append(c)
-        adj[v].append(len(destino))
-        destino.append(u)
-        capacidade.append(0.0)
+    # A rede residual é guardada nas capacidades c_f(u, v).
+    capacidade_residual = {}
+    vizinhos_residuais = {}
+    for v in grafo.vertices:
+        vizinhos_residuais[v] = []
 
     for (u, v, c) in grafo.arcos():
-        if u != v and c > 0:
-            adicionar_aresta_residual(u, v, float(c))
+        if u == v or c <= 0:
+            continue
 
-    fluxo_total = 0.0
+        # Arco direto com a capacidade original.
+        capacidade_residual[(u, v)] = capacidade_residual.get((u, v), 0) + float(c)
+
+        # Arco de retorno, que começa com capacidade zero.
+        if (v, u) not in capacidade_residual:
+            capacidade_residual[(v, u)] = 0.0
+
+        if v not in vizinhos_residuais[u]:
+            vizinhos_residuais[u].append(v)
+        if u not in vizinhos_residuais[v]:
+            vizinhos_residuais[v].append(u)
+
+    F = 0.0
 
     while True:
-        pai = {s: None}
-        aresta_pai = {}
-        fila = deque([s])
-
-        while fila and t not in pai:
-            u = fila.popleft()
-            for eid in adj[u]:
-                v = destino[eid]
-                if v not in pai and capacidade[eid] > EPS:
-                    pai[v] = u
-                    aresta_pai[v] = eid
-                    fila.append(v)
-
-        if t not in pai:
+        # Procura um caminho aumentante na rede residual.
+        p = busca_em_largura(vizinhos_residuais, capacidade_residual, s, t)
+        if p is None:
             break
 
         # Capacidade residual do caminho aumentante.
-        gargalo = float('inf')
-        v = t
-        while v != s:
-            eid = aresta_pai[v]
-            if capacidade[eid] < gargalo:
-                gargalo = capacidade[eid]
-            v = pai[v]
+        fp = float('inf')
+        for i in range(len(p) - 1):
+            capacidade = capacidade_residual[(p[i], p[i + 1])]
+            if capacidade < fp:
+                fp = capacidade
+
+        F = F + fp
 
         # Atualização das capacidades residuais.
-        v = t
-        while v != s:
-            eid = aresta_pai[v]
-            capacidade[eid] -= gargalo
-            capacidade[eid ^ 1] += gargalo
-            v = pai[v]
+        for i in range(len(p) - 1):
+            u = p[i]
+            v = p[i + 1]
+            capacidade_residual[(u, v)] = capacidade_residual[(u, v)] - fp
+            capacidade_residual[(v, u)] = capacidade_residual[(v, u)] + fp
 
-        fluxo_total += gargalo
-
-    return fluxo_total
-
-
-def formatar_numero(valor):
-    if abs(valor - round(valor)) < 1e-9:
-        return str(int(round(valor)))
-    return ('%g' % valor)
+    return F
 
 
 def main():
     if len(sys.argv) < 4:
-        print("Uso: python3 A3_1.py <arquivo> <origem> <destino>", file=sys.stderr)
+        print("Uso: python3 A3_1.py <arquivo> <origem> <destino>")
         return
 
     grafo = Grafo(dirigido=True)
@@ -87,7 +99,16 @@ def main():
     s = int(sys.argv[2])
     t = int(sys.argv[3])
 
-    print(formatar_numero(edmonds_karp(grafo, s, t)))
+    if s not in grafo.vertices or t not in grafo.vertices or s == t:
+        print(0)
+        return
+
+    fluxo = edmonds_karp(grafo, s, t)
+
+    if fluxo == int(fluxo):
+        print(int(fluxo))
+    else:
+        print(fluxo)
 
 
 if __name__ == "__main__":
